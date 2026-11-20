@@ -11,6 +11,7 @@ import { AddTokenModal } from './components/AddTokenModal'
 import { TopActions } from './components/TopActions'
 import { SignConfirmModal } from './components/SignConfirmModal'
 import { VaultCard } from './components/VaultCard'
+import { PostsPage } from './components/PostsPage'
 import { formatAddress } from './utils/format'
 
 const SMART_WALLET_ADDRESS = import.meta.env.VITE_SMART_WALLET_ADDRESS as `0x${string}`
@@ -65,6 +66,7 @@ function App() {
   const { writeContractAsync } = useWriteContract()
 
   const [tokens, setTokens] = useState<Token[]>(INITIAL_TOKENS)
+  const [isPostsPage, setIsPostsPage] = useState(false)
   const [isAddModalOpen, setIsAddModalOpen] = useState(false)
 
   const [isProposalModalOpen, setIsProposalModalOpen] = useState(false)
@@ -264,10 +266,15 @@ function App() {
     }
   }
 
+  if (isPostsPage) {
+    return <PostsPage onBack={() => setIsPostsPage(false)} />
+  }
+
   return (
     <div className="flex flex-col items-center min-h-screen p-4 relative gap-8">
       
-      {isConnected && <TopActions onOpenProposal={openProposalModal} />}
+      {isConnected && <TopActions onOpenProposal={openProposalModal} onOpenPosts={() => setIsPostsPage(true)} />}
+
 
       <div className="flex items-start justify-center w-full max-w-6xl gap-8 relative mt-4">
         
@@ -281,6 +288,7 @@ function App() {
             isCurrentUserSigner={isCurrentUserSigner} 
           />
         )}
+        
 
         <VaultCard 
           isConnected={isConnected}
