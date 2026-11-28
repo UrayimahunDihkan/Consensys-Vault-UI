@@ -5,7 +5,7 @@ import { formatAddress } from '../utils/format'
 type ProposalType = 'transfer' | 'name' | 'membership'
 
 interface Post {
-  id: string
+  db_id: string
   author: string
   content: string
   proposalType: ProposalType
@@ -20,7 +20,7 @@ function loadPosts(): Post[] {
     if (!saved) return []
     const parsed = JSON.parse(saved) as Array<Partial<Post>>
     return parsed.map((post) => ({
-      id: post.id || `${Date.now()}-${Math.random()}`,
+      db_id: post.db_id || `${Date.now()}-${Math.random()}`,
       author: post.author || '',
       content: post.content || '',
       proposalType: post.proposalType || 'name',
@@ -60,7 +60,7 @@ export function PostsPage({ onBack }: { onBack: () => void }) {
 
     setPosts((current) => [
       {
-        id: `${Date.now()}-${Math.random()}`,
+        db_id: `${Date.now()}-${Math.random()}`,
         author: address,
         content: trimmed,
         proposalType,
@@ -93,7 +93,7 @@ export function PostsPage({ onBack }: { onBack: () => void }) {
             No posts yet. Be the first to share something.
           </div>
         ) : posts.map((post) => (
-          <article key={post.id} className="bg-[#111111]/90 border border-[#2a2a2a] rounded-2xl p-5">
+          <article key={post.db_id} className="bg-[#111111]/90 border border-[#2a2a2a] rounded-2xl p-5">
             <div className="flex items-center justify-between gap-4 mb-3">
               <div className="flex items-center gap-2">
                 <span className="font-mono text-sm text-orange-300" title={post.author}>
