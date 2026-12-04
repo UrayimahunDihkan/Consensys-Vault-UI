@@ -47,7 +47,9 @@ interface PostsResponse {
   list: ApiPost[]
 }
 
-const API_BASE = (import.meta.env.VITE_WALLET_API_URL || 'http://localhost:8081').replace(/\/+$/, '')
+const DEFAULT_API_BASE = 'http://111.170.33.3:7999'
+// 开发环境走 vite 的 /wallet 反向代理（同源，规避后端缺 CORS 头）；构建产物直连后端地址。
+const API_BASE = (import.meta.env.DEV ? '' : (import.meta.env.VITE_WALLET_API_URL || DEFAULT_API_BASE)).replace(/\/+$/, '')
 const POSTS_URL = `${API_BASE}/wallet/posts`
 const CREATE_POST_URL = `${API_BASE}/wallet/create-post`
 const PAGE_SIZE = 20
