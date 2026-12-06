@@ -92,6 +92,11 @@ export const ProposalSignABI = [
             "internalType": "enum ProposalSign.MembershipProposal"
           },
           {
+            "name": "proposalHash",
+            "type": "bytes32",
+            "internalType": "bytes32"
+          },
+          {
             "name": "execFlow",
             "type": "uint8",
             "internalType": "enum ProposalSign.ExecFlow"
@@ -221,6 +226,11 @@ export const ProposalSignABI = [
             "internalType": "enum ProposalSign.MembershipProposal"
           },
           {
+            "name": "proposalHash",
+            "type": "bytes32",
+            "internalType": "bytes32"
+          },
+          {
             "name": "execFlow",
             "type": "uint8",
             "internalType": "enum ProposalSign.ExecFlow"
@@ -281,6 +291,11 @@ export const ProposalSignABI = [
         "name": "_membershipProposal",
         "type": "uint8",
         "internalType": "enum ProposalSign.MembershipProposal"
+      },
+      {
+        "name": "_proposalHash",
+        "type": "bytes32",
+        "internalType": "bytes32"
       }
     ],
     "outputs": [
@@ -300,6 +315,11 @@ export const ProposalSignABI = [
         "name": "_newOrgName",
         "type": "string",
         "internalType": "string"
+      },
+      {
+        "name": "_proposalHash",
+        "type": "bytes32",
+        "internalType": "bytes32"
       }
     ],
     "outputs": [
@@ -329,6 +349,11 @@ export const ProposalSignABI = [
         "name": "_amount",
         "type": "uint256",
         "internalType": "uint256"
+      },
+      {
+        "name": "_proposalHash",
+        "type": "bytes32",
+        "internalType": "bytes32"
       }
     ],
     "outputs": [
@@ -436,6 +461,11 @@ export const ProposalSignABI = [
         "name": "membershipProposal",
         "type": "uint8",
         "internalType": "enum ProposalSign.MembershipProposal"
+      },
+      {
+        "name": "proposalHash",
+        "type": "bytes32",
+        "internalType": "bytes32"
       },
       {
         "name": "execFlow",

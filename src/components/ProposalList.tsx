@@ -1,6 +1,9 @@
 // src/components/ProposalList.tsx
 import { useMemo } from 'react'
 import { formatUnits } from 'viem'
+import type { Post } from '../api/posts'
+import { ZERO_BYTES32 } from '../constants'
+import { formatHash } from '../utils/format'
 
 export type ProposalType = 'changeOrgName' | 'transfer' | 'addMember'
 
@@ -20,6 +23,8 @@ export interface Proposal {
   membershipProposal?: number // 0=ADD_MEMBER, 1=DELETE_MEMBER
   
   signatures: readonly `0x${string}`[]
+  /** 链上 memo：社区帖子的 hash，普通提案为 0x0 */
+  proposalHash?: `0x${string}`
   execFlow: number  // 0=Pending, 1=Partial, 2=Completed, 3=Executed
   enumValue: number
 }
@@ -31,6 +36,10 @@ interface ProposalListProps {
   onExecute: (proposal: Proposal) => void
   executingHash: string | null
   isCurrentUserSigner: boolean // 👈 新增：当前钱包是否是 Signer
+  /** memo hash（小写）-> 关联的社区帖子 */
+  linkedPosts?: Record<string, Post>
+  /** 点击 memo 关联的帖子 */
+  onOpenPost?: (post: Post) => void
 }
 
 const TYPE_LABEL: Record<ProposalType, string> = {
@@ -45,7 +54,9 @@ export function ProposalList({
   onSign, 
   onExecute, 
   executingHash,
-  isCurrentUserSigner // 👈 接收这个新参数
+  isCurrentUserSigner, // 👈 接收这个新参数
+  linkedPosts,
+  onOpenPost,
 }: ProposalListProps) {
   const rendered = useMemo(() => proposals, [proposals])
 
@@ -62,6 +73,9 @@ export function ProposalList({
   return (
     <div className="hidden lg:flex flex-col gap-6 w-64">
       {rendered.map((prop, index) => {
+        const linkedPost = prop.proposalHash
+          ? linkedPosts?.[prop.proposalHash.toLowerCase()]
+          : undefined
         const isExecuted = prop.execFlow === 3
         const isSignComplete = prop.execFlow === 2
         const isPartial = prop.execFlow === 1
@@ -153,6 +167,31 @@ export function ProposalList({
                 <span className="text-gray-500">Signatures</span>
                 <span className="font-mono">{prop.signatures.length}</span>
               </div>
+
+              {prop.proposalHash && prop.proposalHash !== ZERO_BYTES32 && (
+                <div className="space-y-0.5">
+                  <div className="flex justify-between gap-2">
+                    <span className="text-gray-500">Memo</span>
+                    <span className="font-mono truncate" title={prop.proposalHash}>
+                      {formatHash(prop.proposalHash)}
+                    </span>
+                  </div>
+
+                  {linkedPost && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenPost?.(linkedPost)}
+                      title={`Open community post ${linkedPost.hash}`}
+                      className="w-full flex justify-between items-center gap-2 -mx-1 px-1 py-0.5 rounded hover:bg-black/5 transition-colors"
+                    >
+                      <span className="text-gray-500 shrink-0">Post</span>
+                      <span className="font-mono truncate text-purple-800 underline decoration-purple-800/40 underline-offset-2">
+                        {formatHash(linkedPost.hash)}
+                      </span>
+                    </button>
+                  )}
+                </div>
+              )}
 
               {prop.signatures.length > 0 && (
                 <div>

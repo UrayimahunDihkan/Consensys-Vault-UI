@@ -1,6 +1,7 @@
 // src/components/SignConfirmModal.tsx
 import type { Proposal } from './ProposalList'
 import { formatUnits } from 'viem'
+import { ZERO_BYTES32 } from '../constants'
 
 interface SignConfirmModalProps {
   isOpen: boolean
@@ -100,6 +101,15 @@ export function SignConfirmModal({
                 </span>
               </div>
             </>
+          )}
+
+          {proposal.proposalHash && proposal.proposalHash !== ZERO_BYTES32 && (
+            <div className="flex justify-between gap-2">
+              <span className="text-gray-500">Memo</span>
+              <span className="text-white font-mono truncate" title={proposal.proposalHash}>
+                {formatAddress(proposal.proposalHash)}
+              </span>
+            </div>
           )}
 
           <div className="flex justify-between gap-2">

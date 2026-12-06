@@ -12,6 +12,10 @@ import { TopActions } from './components/TopActions'
 import { SignConfirmModal } from './components/SignConfirmModal'
 import { VaultCard } from './components/VaultCard'
 import { PostsPage } from './components/PostsPage'
+import { PostDetailModal } from './components/PostDetailModal'
+import { useLinkedPosts } from './hooks/useLinkedPosts'
+import { ZERO_BYTES32 } from './constants'
+import type { Post } from './api/posts'
 import { formatAddress } from './utils/format'
 
 const SMART_WALLET_ADDRESS = import.meta.env.VITE_SMART_WALLET_ADDRESS as `0x${string}`
@@ -45,6 +49,13 @@ const ENUM_TO_TYPE: Record<number, ProposalType> = {
   2: 'addMember',
 }
 
+/** 社区帖子类型 -> 链上提案类型 */
+const POST_TYPE_TO_PROPOSAL_TYPE: Record<Post['proposalType'], ProposalType> = {
+  name: 'changeOrgName',
+  transfer: 'transfer',
+  membership: 'addMember',
+}
+
 const TYPE_META: Record<ProposalType, { title: string; description: string }> = {
   changeOrgName: { title: 'Change Org Name', description: 'Proposal to update the DAO name.' },
   transfer: { title: 'Transfer Funds', description: 'Proposal to transfer assets out of the vault.' },
@@ -71,6 +82,11 @@ function App() {
 
   const [isProposalModalOpen, setIsProposalModalOpen] = useState(false)
   const [proposalType, setProposalType] = useState<ProposalType>('changeOrgName')
+  const [proposalMemoHash, setProposalMemoHash] = useState<`0x${string}` | undefined>(undefined)
+  const [proposalContext, setProposalContext] = useState('')
+
+  // memo hash -> 关联帖子（有才展示入口，点击看详情）
+  const [detailPost, setDetailPost] = useState<Post | null>(null)
 
   const [selectedCoinKey, setSelectedCoinKey] = useState<string>('native')
 
@@ -142,11 +158,20 @@ function App() {
         membershipAddr: p.membershipAddr,
         membershipProposal: p.membershipProposal,
         signatures: p.signatures,
+        proposalHash: p.proposalHash,
         execFlow: Number(p.execFlow),
         enumValue,
       }
     })
   }, [onChainProposals])
+
+  const memoHashes = useMemo(
+    () => proposals
+      .map((p) => p.proposalHash)
+      .filter((hash): hash is `0x${string}` => Boolean(hash) && hash !== ZERO_BYTES32),
+    [proposals],
+  )
+  const linkedPosts = useLinkedPosts(memoHashes)
 
   const openSignConfirm = (proposal: Proposal) => {
     setSignTarget(proposal)
@@ -247,10 +272,29 @@ function App() {
     setTimeout(() => refetchBalances(), 500)
   }
 
-  const openProposalModal = (type: ProposalType) => {
+  const openProposalModal = (
+    type: ProposalType,
+    options?: { memoHash?: `0x${string}`; context?: string },
+  ) => {
     setProposalType(type)
     setSelectedCoinKey('native')
+    setProposalMemoHash(options?.memoHash)
+    setProposalContext(options?.context ?? '')
     setIsProposalModalOpen(true)
+  }
+
+  const closeProposalModal = () => {
+    setIsProposalModalOpen(false)
+    setProposalMemoHash(undefined)
+    setProposalContext('')
+  }
+
+  /** 从社区帖子发起提案：帖子 hash 作为链上 memo，正文作为上下文 */
+  const handleProposeFromPost = (post: Post) => {
+    openProposalModal(POST_TYPE_TO_PROPOSAL_TYPE[post.proposalType] ?? 'changeOrgName', {
+      memoHash: post.hash as `0x${string}`,
+      context: post.content,
+    })
   }
 
   let currentAvailableBalance = '0.0000'
@@ -266,8 +310,26 @@ function App() {
     }
   }
 
+  const proposalModal = (
+    <ProposalModal
+      isOpen={isProposalModalOpen}
+      type={proposalType}
+      coinOptions={coinOptions}
+      currentAvailableBalance={currentAvailableBalance}
+      proposalHash={proposalMemoHash}
+      contextText={proposalContext}
+      onClose={closeProposalModal}
+      onSubmitted={refetchProposals}
+    />
+  )
+
   if (isPostsPage) {
-    return <PostsPage onBack={() => setIsPostsPage(false)} />
+    return (
+      <>
+        <PostsPage onBack={() => setIsPostsPage(false)} onPropose={handleProposeFromPost} />
+        {proposalModal}
+      </>
+    )
   }
 
   return (
@@ -286,6 +348,8 @@ function App() {
             onExecute={handleExecute} 
             executingHash={executingHash} 
             isCurrentUserSigner={isCurrentUserSigner} 
+            linkedPosts={linkedPosts}
+            onOpenPost={setDetailPost}
           />
         )}
         
@@ -328,13 +392,12 @@ function App() {
       />
 
       {/* Proposal 弹窗 */}
-      <ProposalModal
-        isOpen={isProposalModalOpen}
-        type={proposalType}
-        coinOptions={coinOptions}
-        currentAvailableBalance={currentAvailableBalance}
-        onClose={() => setIsProposalModalOpen(false)}
-        onSubmitted={refetchProposals}
+      {proposalModal}
+
+      <PostDetailModal
+        isOpen={Boolean(detailPost)}
+        post={detailPost}
+        onClose={() => setDetailPost(null)}
       />
 
     </div>

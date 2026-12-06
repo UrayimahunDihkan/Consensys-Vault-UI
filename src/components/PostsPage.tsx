@@ -1,125 +1,35 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useAccount } from 'wagmi'
 import { keccak256, toBytes } from 'viem'
-import { formatAddress } from '../utils/format'
+import { formatAddress, formatDateTime, formatHash } from '../utils/format'
+import {
+  PAGE_SIZE,
+  POST_TYPE_CODE,
+  POST_TYPE_LABEL,
+  createPost,
+  deletePost,
+  editPost,
+  fetchPostsPage,
+  searchPostByHash,
+  type Post,
+  type PostProposalType,
+} from '../api/posts'
 
-/**
- * 与链上 ProposalSign.Proposal 枚举保持一致：
- * 0 = ORG_NAME_CHANG, 1 = TRANSFER, 2 = MEMBERSHIP
- */
-type ProposalType = 'name' | 'transfer' | 'membership'
+const proposalLabels = POST_TYPE_LABEL
 
-const PROPOSAL_TYPE_CODE: Record<ProposalType, number> = {
-  name: 0,
-  transfer: 1,
-  membership: 2,
-}
-
-const CODE_TO_PROPOSAL_TYPE: Record<number, ProposalType> = {
-  0: 'name',
-  1: 'transfer',
-  2: 'membership',
-}
-
-interface Post {
-  db_id: string
-  hash: string
-  author: string
-  content: string
-  proposalType: ProposalType
-  createdAt: string
-}
-
-/** 后端 GET /wallet/posts 返回的单条帖子结构（PascalCase） */
-interface ApiPost {
-  Id: number | string
-  Hash: string
-  Author: string
-  PostType: number
-  Content: string
-  CreatedAt: string
-}
-
-interface PostsResponse {
-  total: number
-  page: number
-  size: number
-  list: ApiPost[]
-}
-
-/** 后端 POST /wallet/search-by-hash 返回单条帖子 */
-interface SearchResponse {
-  data?: ApiPost | null
-}
-
-const DEFAULT_API_BASE = 'http://111.170.33.3:7999'
-/**
- * 后端地址解析：
- * - 开发环境：始终用相对路径，走 vite 的 /wallet 代理（同源，不涉及 CORS）
- * - 生产 + VITE_WALLET_API_URL 显式留空：同样用相对路径，交给 nginx 反代 /wallet → 后端，彻底避开 CORS
- * - 生产 + 未设置该变量：直连 DEFAULT_API_BASE
- * - 生产 + 设置完整地址：直连该地址（需要后端返回 CORS 头）
- */
-const configuredApiBase = import.meta.env.VITE_WALLET_API_URL as string | undefined
-const API_BASE = import.meta.env.DEV
-  ? ''
-  : configuredApiBase === undefined
-    ? DEFAULT_API_BASE
-    : configuredApiBase.trim().replace(/\/+$/, '')
-const POSTS_URL = `${API_BASE}/wallet/posts`
-const CREATE_POST_URL = `${API_BASE}/wallet/create-post`
-const EDIT_POST_URL = `${API_BASE}/wallet/edit-post`
-const DELETE_POST_URL = `${API_BASE}/wallet/delete-post`
-const SEARCH_URL = `${API_BASE}/wallet/search-by-hash`
-const PAGE_SIZE = 20
-
-/** 0xf6713c4e3c7960a1e6bff8bbf41b65a223dc4d3691db384b95520f96e1fb997e -> 0xf671....997e */
-function formatHash(hash: string): string {
-  if (!hash) return ''
-  if (!/^0x[0-9a-fA-F]{64}$/.test(hash)) return hash
-  return `${hash.slice(0, 6)}....${hash.slice(-4)}`
-}
-
-function formatDate(value: string): string {
-  const parsed = new Date(value)
-  if (Number.isNaN(parsed.getTime())) return value
-  return parsed.toLocaleString()
-}
-
-/** 后端错误体是 {"error": "..."}，尽量把原始信息透出给用户 */
-async function readError(response: Response, fallback: string): Promise<string> {
-  try {
-    const data = (await response.json()) as { error?: string; message?: string }
-    return data?.error || data?.message || `${fallback} (${response.status})`
-  } catch {
-    return `${fallback} (${response.status})`
-  }
-}
-
-function mapApiPost(post: ApiPost): Post {
-  return {
-    db_id: String(post.Id),
-    hash: post.Hash ?? '',
-    author: post.Author ?? '',
-    content: post.Content ?? '',
-    proposalType: CODE_TO_PROPOSAL_TYPE[Number(post.PostType)] ?? 'name',
-    createdAt: post.CreatedAt ?? '',
-  }
-}
-
-const proposalLabels: Record<ProposalType, string> = {
-  name: 'Name',
-  transfer: 'Transfer',
-  membership: 'Membership',
-}
-
-const proposalOptions: { value: ProposalType; label: string }[] = [
+const proposalOptions: { value: PostProposalType; label: string }[] = [
   { value: 'name', label: 'Name' },
   { value: 'transfer', label: 'Transfer' },
   { value: 'membership', label: 'Membership' },
 ]
 
-export function PostsPage({ onBack }: { onBack: () => void }) {
+interface PostsPageProps {
+  onBack: () => void
+  /** 从帖子发起链上提案（memo = 帖子 hash） */
+  onPropose?: (post: Post) => void
+}
+
+export function PostsPage({ onBack, onPropose }: PostsPageProps) {
   const { address, isConnected } = useAccount()
   const [posts, setPosts] = useState<Post[]>([])
   const [page, setPage] = useState(1)
@@ -129,7 +39,7 @@ export function PostsPage({ onBack }: { onBack: () => void }) {
 
   const [isComposerOpen, setIsComposerOpen] = useState(false)
   const [content, setContent] = useState('')
-  const [proposalType, setProposalType] = useState<ProposalType>('name')
+  const [proposalType, setProposalType] = useState<PostProposalType>('name')
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState('')
 
@@ -159,68 +69,21 @@ export function PostsPage({ onBack }: { onBack: () => void }) {
 
     try {
       if (hash) {
-        const response = await fetch(SEARCH_URL, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-          body: JSON.stringify({ hash }),
-        })
-
-        // 后端若用 404 表示「查不到」，按业务空结果处理；但 Go 默认的纯文本 404 说明路由缺失，仍报错
-        if (response.status === 404) {
-          const contentType = response.headers.get('content-type') ?? ''
-          if (contentType.includes('application/json')) {
-            if (seq !== requestSeq.current) return
-            setPosts([])
-            setTotal(0)
-            setPage(1)
-            setActiveHash(hash)
-            return
-          }
-          throw new Error(`Search failed (404): ${SEARCH_URL} 未实现`)
-        }
-        if (!response.ok) {
-          const text = await response.text().catch(() => '')
-          // 后端对「查无此 hash」目前返回 500 + {"error":"query failed"}，按空结果处理
-          if (response.status === 500 && text.includes('query failed')) {
-            if (seq !== requestSeq.current) return
-            setPosts([])
-            setTotal(0)
-            setPage(1)
-            setActiveHash(hash)
-            return
-          }
-          throw new Error(`Search failed (${response.status}): ${text.slice(0, 120)}`)
-        }
-
-        const payload = (await response.json()) as SearchResponse
+        const post = await searchPostByHash(hash)
         if (seq !== requestSeq.current) return
-
-        const found = payload?.data
-        // 空对象 / null 视为查无结果
-        const hasPost = Boolean(found && (found.Hash || found.Id))
-
-        setPosts(hasPost ? [mapApiPost(found as ApiPost)] : [])
-        setTotal(hasPost ? 1 : 0)
+        setPosts(post ? [post] : [])
+        setTotal(post ? 1 : 0)
         setPage(1)
         setActiveHash(hash)
         return
       }
 
-      const response = await fetch(`${POSTS_URL}?page=${targetPage}&size=${PAGE_SIZE}`, {
-        headers: { Accept: 'application/json' },
-      })
-      if (!response.ok) {
-        throw new Error(`Load posts failed (${response.status})`)
-      }
-
-      const data = (await response.json()) as PostsResponse
+      const result = await fetchPostsPage(targetPage)
       if (seq !== requestSeq.current) return
 
-      const list = Array.isArray(data?.list) ? data.list : []
-
-      setPosts(list.map(mapApiPost))
-      setTotal(Number(data?.total) || 0)
-      setPage(Number(data?.page) || targetPage)
+      setPosts(result.posts)
+      setTotal(result.total)
+      setPage(result.page)
       setActiveHash('')
     } catch (error) {
       if (seq !== requestSeq.current) return
@@ -295,24 +158,16 @@ export function PostsPage({ onBack }: { onBack: () => void }) {
     setSubmitError('')
 
     try {
-      const proposalTypeCode = PROPOSAL_TYPE_CODE[proposalType]
+      const proposalTypeCode = POST_TYPE_CODE[proposalType]
 
       if (editingPost) {
-        // 编辑：{ id, hash, author, content, proposalType }
-        const response = await fetch(EDIT_POST_URL, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-          body: JSON.stringify({
-            id: Number(editingPost.db_id),
-            hash: editingPost.hash,
-            author: editingPost.author,
-            content: trimmed,
-            proposalType: proposalTypeCode,
-          }),
+        await editPost({
+          id: editingPost.db_id,
+          hash: editingPost.hash,
+          author: editingPost.author,
+          content: trimmed,
+          proposalType,
         })
-        if (!response.ok) {
-          throw new Error(await readError(response, 'Update post failed'))
-        }
 
         closeComposer()
         await reload(activeHash ? 1 : page)
@@ -326,21 +181,12 @@ export function PostsPage({ onBack }: { onBack: () => void }) {
         at: Date.now(),
       })))
 
-      // 注意：创建接口的字段名是 ProposalType（必填），返回体里却是 PostType
-      const response = await fetch(CREATE_POST_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify({
-          Hash: postHash,
-          Author: address,
-          Content: trimmed,
-          ProposalType: proposalTypeCode,
-        }),
+      await createPost({
+        hash: postHash,
+        author: address,
+        content: trimmed,
+        proposalType,
       })
-
-      if (!response.ok) {
-        throw new Error(await readError(response, 'Create post failed'))
-      }
 
       closeComposer()
       // 发完帖回到第一页；若处于搜索态则保留搜索条件
@@ -359,14 +205,7 @@ export function PostsPage({ onBack }: { onBack: () => void }) {
     setActionError(null)
 
     try {
-      const response = await fetch(DELETE_POST_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify({ id: Number(post.db_id) }),
-      })
-      if (!response.ok) {
-        throw new Error(await readError(response, 'Delete post failed'))
-      }
+      await deletePost(post.db_id)
 
       setConfirmDeleteId(null)
       await reload(activeHash ? 1 : page)
@@ -481,7 +320,7 @@ export function PostsPage({ onBack }: { onBack: () => void }) {
                 </span>
               </div>
               <time className="text-xs text-gray-500" dateTime={post.createdAt} title={post.createdAt}>
-                {formatDate(post.createdAt)}
+                {formatDateTime(post.createdAt)}
               </time>
             </div>
             <p className="text-sm text-gray-200 whitespace-pre-wrap break-words">{post.content}</p>
@@ -512,9 +351,19 @@ export function PostsPage({ onBack }: { onBack: () => void }) {
                 </>
               )}
 
-              {isAuthor && (
-                <div className="ml-auto flex items-center gap-1 shrink-0">
-                  {confirmDeleteId === post.db_id ? (
+              <div className="ml-auto flex items-center gap-1 shrink-0">
+                {onPropose && (
+                  <button
+                    onClick={() => onPropose(post)}
+                    disabled={!isConnected}
+                    title={isConnected ? 'Create an on-chain proposal from this post' : 'Connect a wallet to propose'}
+                    className="px-2 py-0.5 rounded text-[10px] font-medium bg-orange-500/15 hover:bg-orange-500/25 disabled:opacity-40 disabled:cursor-not-allowed text-orange-300 border border-orange-500/30 transition-colors"
+                  >
+                    Propose
+                  </button>
+                )}
+                {isAuthor && (
+                  confirmDeleteId === post.db_id ? (
                     <>
                       <span className="text-[10px] text-gray-400 mr-0.5">Delete?</span>
                       <button
@@ -551,9 +400,9 @@ export function PostsPage({ onBack }: { onBack: () => void }) {
                         Delete
                       </button>
                     </>
-                  )}
-                </div>
-              )}
+                  )
+                )}
+              </div>
             </div>
 
             {actionError?.id === post.db_id && (
@@ -597,7 +446,7 @@ export function PostsPage({ onBack }: { onBack: () => void }) {
             <label className="text-xs text-gray-400 block mb-1">Proposal Type</label>
             <select
               value={proposalType}
-              onChange={(event) => setProposalType(event.target.value as ProposalType)}
+              onChange={(event) => setProposalType(event.target.value as PostProposalType)}
               className="w-full bg-[#0a0a0a] border border-[#333] rounded-xl px-4 py-3 text-sm text-white outline-none focus:border-orange-500 transition-colors mb-3"
             >
               {proposalOptions.map((option) => (

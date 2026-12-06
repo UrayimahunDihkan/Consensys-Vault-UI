@@ -4,6 +4,7 @@ import { isAddress, parseUnits } from 'viem'
 import type { ProposalType } from './ProposalList'
 import { usePublicClient, useWriteContract } from 'wagmi'
 import { ProposalSignABI } from '../abi/ProposalSignABI'
+import { ZERO_BYTES32 } from '../constants'
 
 const PROPOSAL_SIGN_ADDRESS = import.meta.env.VITE_PROPOSAL_SIGN_ADDRESS as `0x${string}`
 
@@ -25,12 +26,16 @@ interface ProposalModalProps {
   type: ProposalType
   coinOptions: CoinOption[]
   currentAvailableBalance: string
+  /** 链上提案的 memo：来自社区帖子的 hash，普通提案传空 */
+  proposalHash?: `0x${string}`
+  /** 关联帖子的正文，仅用于在弹窗里展示上下文 */
+  contextText?: string
   onClose: () => void
   onSubmitted: () => void
 }
 
 export function ProposalModal({ 
-  isOpen, type, coinOptions, currentAvailableBalance, onClose, onSubmitted 
+  isOpen, type, coinOptions, currentAvailableBalance, proposalHash, contextText, onClose, onSubmitted 
 }: ProposalModalProps) {
   const publicClient = usePublicClient()
   const { writeContractAsync } = useWriteContract()
@@ -61,6 +66,12 @@ export function ProposalModal({
 
   const selectedCoin = coinOptions.find(c => c.key === selectedCoinKey)
 
+  // ABI 新增的 memo 参数（bytes32）：非法/缺失时用 0x0
+  const memoHash = (
+    proposalHash && /^0x[0-9a-fA-F]{64}$/.test(proposalHash) ? proposalHash : ZERO_BYTES32
+  ) as `0x${string}`
+  const hasMemo = memoHash !== ZERO_BYTES32
+
   if (!isOpen) return null
 
   const validateForm = (): string | null => {
@@ -84,7 +95,8 @@ export function ProposalModal({
     try {
       if (type === 'changeOrgName') {
         const hash = await writeContractAsync({
-          address: PROPOSAL_SIGN_ADDRESS, abi: ProposalSignABI, functionName: 'proposeOrgNameChange', args: [newOrgName],
+          address: PROPOSAL_SIGN_ADDRESS, abi: ProposalSignABI, functionName: 'proposeOrgNameChange',
+          args: [newOrgName, memoHash],
         })
         if (publicClient) await publicClient.waitForTransactionReceipt({ hash })
       } 
@@ -94,14 +106,14 @@ export function ProposalModal({
         const tokenAddress = selectedCoin.address ?? '0x0000000000000000000000000000000000000000'
         const hash = await writeContractAsync({
           address: PROPOSAL_SIGN_ADDRESS, abi: ProposalSignABI, functionName: 'proposeTransfer',
-          args: [transferTo as `0x${string}`, tokenAddress as `0x${string}`, amountInWei],
+          args: [transferTo as `0x${string}`, tokenAddress as `0x${string}`, amountInWei, memoHash],
         })
         if (publicClient) await publicClient.waitForTransactionReceipt({ hash })
       } 
       else if (type === 'addMember') {
         const hash = await writeContractAsync({
           address: PROPOSAL_SIGN_ADDRESS, abi: ProposalSignABI, functionName: 'proposeMembership',
-          args: [memberAccount as `0x${string}`, membershipAction],
+          args: [memberAccount as `0x${string}`, membershipAction, memoHash],
         })
         if (publicClient) await publicClient.waitForTransactionReceipt({ hash })
       }
@@ -121,6 +133,20 @@ export function ProposalModal({
       <div className="bg-[#111] border border-[#333] rounded-2xl p-6 w-full max-w-md shadow-2xl animate-[fadeIn_0.2s_ease-out]">
         <h3 className="text-lg font-bold text-white mb-2">{TYPE_META[type].title}</h3>
         <p className="text-xs text-gray-400 mb-4">{TYPE_META[type].description}</p>
+
+        {contextText && (
+          <div className="mb-4 p-3 rounded-xl bg-[#0a0a0a] border border-[#2a2a2a]">
+            <div className="text-[10px] uppercase tracking-wide text-gray-600 mb-1">From community post</div>
+            <p className="text-xs text-gray-300 whitespace-pre-wrap break-words line-clamp-4">{contextText}</p>
+          </div>
+        )}
+
+        {hasMemo && (
+          <div className="mb-4 flex items-center gap-2 text-[10px] text-gray-500 min-w-0">
+            <span className="uppercase tracking-wide shrink-0">Memo</span>
+            <span className="font-mono text-purple-300 truncate" title={memoHash}>{memoHash}</span>
+          </div>
+        )}
 
         <div className="space-y-3 mb-4">
           {type === 'changeOrgName' && (
