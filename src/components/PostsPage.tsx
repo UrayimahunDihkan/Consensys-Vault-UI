@@ -53,8 +53,19 @@ interface SearchResponse {
 }
 
 const DEFAULT_API_BASE = 'http://111.170.33.3:7999'
-// 开发环境走 vite 的 /wallet 反向代理（同源，规避后端缺 CORS 头）；构建产物直连后端地址。
-const API_BASE = (import.meta.env.DEV ? '' : (import.meta.env.VITE_WALLET_API_URL || DEFAULT_API_BASE)).replace(/\/+$/, '')
+/**
+ * 后端地址解析：
+ * - 开发环境：始终用相对路径，走 vite 的 /wallet 代理（同源，不涉及 CORS）
+ * - 生产 + VITE_WALLET_API_URL 显式留空：同样用相对路径，交给 nginx 反代 /wallet → 后端，彻底避开 CORS
+ * - 生产 + 未设置该变量：直连 DEFAULT_API_BASE
+ * - 生产 + 设置完整地址：直连该地址（需要后端返回 CORS 头）
+ */
+const configuredApiBase = import.meta.env.VITE_WALLET_API_URL as string | undefined
+const API_BASE = import.meta.env.DEV
+  ? ''
+  : configuredApiBase === undefined
+    ? DEFAULT_API_BASE
+    : configuredApiBase.trim().replace(/\/+$/, '')
 const POSTS_URL = `${API_BASE}/wallet/posts`
 const CREATE_POST_URL = `${API_BASE}/wallet/create-post`
 const EDIT_POST_URL = `${API_BASE}/wallet/edit-post`
